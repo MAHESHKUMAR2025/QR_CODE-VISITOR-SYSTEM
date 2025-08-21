@@ -1,0 +1,222 @@
+<!-- server/public/owner.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Owner Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body { font-family: system-ui, Arial; background:#f5f7fb; margin:0; padding:16px; }
+    .wrap { max-width: 1000px; margin:0 auto; }
+    .top { display:flex; gap:12px; align-items:center; }
+    input { padding:8px 10px; border:1px solid #d8dbe2; border-radius:8px; }
+    button { background:#0b74ff; color:#fff; border:none; padding:9px 12px; border-radius:8px; cursor:pointer; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-top:16px; }
+    .card { background:#fff; border-radius:12px; padding:12px; box-shadow:0 6px 24px rgba(0,0,0,.08); }
+    .muted { color:#667085; font-size:13px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    .badge { display:inline-block; padding:4px 8px; background:#eef2ff; color:#3538cd; border-radius:999px; font-size:12px; }
+    .media { display:flex; gap:12px; align-items:center; margin-top:8px; }
+    img.face { width:72px; height:72px; object-fit:cover; border-radius:8px; border:1px solid #e5e7eb; }
+    audio { width:200px; }
+    .chat { grid-column: 1 / -1; display:none; height:60vh; border:1px solid #e5e7eb; border-radius:12px; overflow:hidden; }
+    .chat-header { background:#f0f4ff; padding:10px 12px; font-weight:600; display:flex; justify-content:space-between; }
+    .chat-body { height: calc(55vh - 98px); padding:12px; overflow-y:auto; background:#eef2f7; }
+    .bubble { max-width:75%; padding:10px 12px; margin:6px 0; border-radius:14px; line-height:1.3; }
+    .me { background:#d1e9ff; margin-left:auto; border-bottom-right-radius:4px; }
+    .them { background:#ffffff; border:1px solid #e5e7eb; border-bottom-left-radius:4px; }
+    .chat-input { display:flex; gap:8px; padding:10px; background:#fff; border-top:1px solid #e5e7eb; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <h2 style="margin:0;">Owner Dashboard</h2>
+      <div class="muted">Subscribe to a House ID to receive visitors.</div>
+    </div>
+
+    <div class="row" style="margin-top:10px;">
+      <input id="houseId" placeholder="house123" />
+      <button id="subscribeBtn">Subscribe</button>
+      <button id="refreshBtn" style="background:#667085;">Refresh List</button>
+    </div>
+
+    <div id="list" class="grid"></div>
+
+    <!-- Chat panel -->
+    <div id="chatPanel" class="chat">
+      <div class="chat-header">
+        <div>Chat — <span id="chatWith"></span></div>
+        <div id="chatStatus" class="muted"></div>
+      </div>
+      <div id="chatBody" class="chat-body"></div>
+      <div class="chat-input">
+        <input id="chatInput" type="text" placeholder="Type a message to visitor..." />
+        <button id="sendBtn">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let currentHouse = '';
+    let visitors = [];
+    let activeRequestId = null;
+
+    const houseIdEl = document.getElementById('houseId');
+    const subscribeBtn = document.getElementById('subscribeBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const listEl = document.getElementById('list');
+
+    const chatPanel = document.getElementById('chatPanel');
+    const chatBody = document.getElementById('chatBody');
+    const chatInput = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const chatWithEl = document.getElementById('chatWith');
+    const chatStatusEl = document.getElementById('chatStatus');
+
+    function addBubble(text, me=false) {
+      const div = document.createElement('div');
+      div.className = 'bubble ' + (me ? 'me' : 'them');
+      div.textContent = text;
+      chatBody.appendChild(div);
+      chatBody.scrollTop = chatBody.scrollHeight;
+    }
+
+    function renderList() {
+      listEl.innerHTML = '';
+      visitors.forEach(v => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="row" style="justify-content:space-between;">
+            <div><strong>${v.name}</strong> <span class="badge">${v.purpose}</span></div>
+            <div class="muted">${new Date(v.createdAt).toLocaleString()}</div>
+          </div>
+          <div class="muted">${v.message || ''}</div>
+          <div class="media">
+            ${v.faceUrl ? `<img class="face" src="${v.faceUrl}" alt="face" />` : ''}
+            ${v.voiceUrl ? `<audio controls src="${v.voiceUrl}"></audio>` : ''}
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <button data-action="accept" data-id="${v.id}">Accept</button>
+            <button data-action="reject" data-id="${v.id}" style="background:#b42318;">Reject</button>
+            <button data-action="message" data-id="${v.id}" style="background:#12b76a;">Message</button>
+            <button data-action="unlock" data-id="${v.id}" style="background:#7f56d9;">Unlock Gate</button>
+            <button data-action="openchat" data-id="${v.id}" style="background:#0ea5e9;">Open Chat</button>
+          </div>
+          <div class="muted">Status: ${v.status}</div>
+        `;
+        listEl.appendChild(card);
+      });
+    }
+
+    async function fetchVisitors() {
+      if (!currentHouse) return;
+      const res = await fetch(`/api/visitors?houseId=${encodeURIComponent(currentHouse)}`);
+      visitors = await res.json();
+      renderList();
+    }
+
+    subscribeBtn.addEventListener('click', async () => {
+      const hid = houseIdEl.value.trim();
+      if (!hid) return;
+      currentHouse = hid;
+      socket.emit('owner:register', { houseId: currentHouse });
+      await fetchVisitors();
+    });
+
+    refreshBtn.addEventListener('click', fetchVisitors);
+
+    listEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+      const v = visitors.find(x => x.id === id);
+      if (!v) return;
+
+      if (action === 'accept') {
+        const msg = 'Please proceed, chat is open.';
+        socket.emit('owner:action', { requestId: id, action: 'accept', message: msg });
+        // Pre-open chat
+        openChat(v);
+      } else if (action === 'reject') {
+        const msg = prompt('Optional reason for rejection:', 'Access denied');
+        socket.emit('owner:action', { requestId: id, action: 'reject', message: msg || 'Access denied' });
+      } else if (action === 'message') {
+        const msg = prompt('Message to visitor:','Hello, please wait 2 minutes.');
+        if (msg) socket.emit('owner:action', { requestId: id, action: 'message', message: msg });
+      } else if (action === 'unlock') {
+        socket.emit('owner:unlock', { requestId: id });
+        alert('Unlock command sent (simulated).');
+      } else if (action === 'openchat') {
+        openChat(v);
+      }
+    });
+
+    function openChat(v) {
+      activeRequestId = v.id;
+      chatPanel.style.display = 'grid';
+      chatBody.innerHTML = '';
+      chatWithEl.textContent = `${v.name} (${v.purpose})`;
+      chatStatusEl.textContent = `Request ${v.id.slice(0,8)}…`;
+      socket.emit('chat:join', { requestId: v.id, role: 'owner' });
+      addBubble('You joined the chat.', true);
+    }
+
+    // Real-time: a new visitor arrived
+    socket.on('visitor:new', (visitor) => {
+      if (visitor.houseId !== currentHouse) return;
+      visitors.unshift(visitor);
+      renderList();
+    });
+
+    // Echo of your own actions updates list/statuses
+    socket.on('owner:action:echo', ({ requestId, action, message }) => {
+      const v = visitors.find(x => x.id === requestId);
+      if (!v) return;
+      if (action === 'accept') v.status = 'accepted';
+      if (action === 'reject') v.status = 'rejected';
+      renderList();
+      if (action === 'message' && activeRequestId === requestId) {
+        addBubble(`(to visitor) ${message}`, true);
+      }
+    });
+
+    // Gate unlock echo
+    socket.on('gate:unlocked:echo', ({ requestId }) => {
+      if (activeRequestId === requestId) addBubble('Gate unlocked (simulated).', true);
+    });
+
+    // Start chat notice (server emits on accept)
+    socket.on('chat:start', ({ requestId }) => {
+      const v = visitors.find(x => x.id === requestId);
+      if (v && v.houseId === currentHouse) {
+        // optional auto-open
+        // openChat(v);
+      }
+    });
+
+    // Chat messages
+    socket.on('chat:message', (msg) => {
+      if (msg.requestId !== activeRequestId) return;
+      addBubble(msg.text, msg.from === 'owner');
+    });
+
+    // Send owner chat
+    sendBtn.addEventListener('click', () => {
+      if (!activeRequestId) return;
+      const text = chatInput.value.trim();
+      if (!text) return;
+      socket.emit('chat:message', { requestId: activeRequestId, from:'owner', text });
+      addBubble(text, true);
+      chatInput.value = '';
+    });
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendBtn.click();
+    });
+  </script>
+</body>
+</html>

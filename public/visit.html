@@ -1,0 +1,356 @@
+<!-- server/public/visit.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Visitor Entry</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body { font-family: system-ui, Arial; background:#f5f7fb; margin:0; padding:16px; }
+    .card { max-width: 560px; margin:0 auto; background:#fff; border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.08); padding:16px; }
+    h2 { margin: 8px 0 16px; text-align:center; }
+    label { font-weight:600; font-size:14px; color:#333; display:block; margin-top:12px; }
+    input, select, textarea { width:90%; padding:10px; margin:6px 0 12px; border:1px solid #d8dbe2; border-radius:8px; font-size:15px; }
+    
+    /* Buttons */
+    button { 
+      background:#0b74ff; 
+      color:#fff; 
+      border:none; 
+      padding:8px 14px; 
+      border-radius:6px; 
+      cursor:pointer; 
+      font-size:14px;
+      transition: background 0.2s;
+    }
+    button:hover:not(:disabled) { background:#095bcc; }
+    button:disabled { background:#9dbffd; cursor:not-allowed; }
+    .btn-sm { padding:6px 10px; font-size:13px; }
+
+    .muted { color:#667085; font-size:13px; }
+    .success { color:#067647; }
+    .warn { color:#b42318; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .row > * { flex:1; }
+
+    /* Chat box */
+    .chat { display:none; flex-direction:column; height:50vh; border:1px solid #e5e7eb; border-radius:12px; overflow:hidden; margin-top:16px; }
+    .chat-header { background:#f0f4ff; padding:10px 12px; font-weight:600; }
+    .chat-body { flex:1; padding:12px; overflow-y:auto; background:#eef2f7; }
+    .bubble { max-width:75%; padding:8px 12px; margin:6px 0; border-radius:14px; line-height:1.3; font-size:14px; }
+    .me { background:#d1fadf; margin-left:auto; border-bottom-right-radius:4px; }
+    .them { background:#ffffff; border:1px solid #e5e7eb; border-bottom-left-radius:4px; }
+    .chat-input { display:flex; gap:8px; padding:10px; background:#fff; border-top:1px solid #e5e7eb; }
+    .chat-input input { flex:1; border-radius:6px; padding:8px; border:1px solid #d8dbe2; font-size:14px; }
+    
+    .chip { display:inline-block; padding:6px 10px; background:#ecfdf3; color:#067647; border:1px solid #abefc6; border-radius:999px; margin:12px 0; }
+
+    /* Camera/Audio preview area */
+.row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.capture-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: #fdfdfd;
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  max-width: 260px;
+}
+
+video, canvas {
+  width: 200px;
+  height: 140px;
+  border-radius: 8px;
+  border: 1px solid #ddd;
+  background: #000;
+  display: block;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+button.btn-sm {
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+  background: #0b74ff;
+  color: #fff;
+  border: 20px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+button.btn-sm:hover:not(:disabled) { background: #095bcc; }
+button.btn-sm:disabled { background: #9dbffd; cursor: not-allowed; }
+
+audio {
+  margin-top: 6px;
+  max-width: 200px;
+}
+
+
+
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Visitor Entry</h2>
+    <form id="visitorForm">
+      <div class="row">
+        <div>
+          <label>House ID</label>
+          <input name="houseId" placeholder="e.g., house123" required />
+        </div>
+        <div>
+          <label>Your Name</label>
+          <input name="name" placeholder="Your name" required />
+        </div>
+      </div>
+
+      <label>Purpose</label>
+      <select name="purpose">
+        <option>Delivery</option>
+        <option>Guest</option>
+        <option>Post</option>
+      </select>
+
+      <label>Message (optional)</label>
+      <textarea name="message" rows="3" placeholder="Type a short note..."></textarea>
+
+      <div class="row">
+  <!-- === FACE CAPTURE === -->
+  <div class="capture-box">
+    <label>Take a Photo</label>
+    <video id="camera" playsinline muted></video>
+    <div class="btn-row">
+      <button type="button" class="btn-sm" id="startCameraBtn">📷 Start</button>
+      <button type="button" class="btn-sm" id="captureBtn" disabled>📸 Capture</button>
+    </div>
+    <canvas id="snapshot" style="display:none;"></canvas>
+  </div>
+
+  <!-- === VOICE RECORDING === -->
+  <div class="capture-box">
+    <label>Record a Voice Message</label>
+    <div class="btn-row">
+      <button type="button" class="btn-sm" id="startRec">🎙 Start</button>
+      <button type="button" class="btn-sm" id="stopRec" disabled>⏹ Stop</button>
+    </div>
+    <audio id="playback" controls style="display:none;"></audio>
+  </div>
+</div>
+
+
+
+
+      <!--<label class="muted">You can submit without photo/voice while testing.</label>-->
+
+      <div class="row" style="margin-top:12px;">
+        <button type="submit">Submit</button>
+        <button type="button" id="resetBtn" style="background:#667085">Reset</button>
+      </div>
+      <div id="status" class="muted"></div>
+    </form>
+
+    <!-- Chat panel -->
+    <div id="chatPanel" class="chat" aria-hidden="true">
+      <div class="chat-header">Chat with Owner</div>
+      <div id="chatBody" class="chat-body"></div>
+      <div class="chat-input">
+        <input id="chatInput" type="text" placeholder="Type a message..." />
+        <button id="sendBtn" class="btn-sm">Send</button>
+      </div>
+    </div>
+
+    <div id="gateChip" class="chip" style="display:none;">Gate has been unlocked. Please enter.</div>
+  </div>
+
+  <script>
+    // === Camera Setup ===
+    const video = document.getElementById('camera');
+    const canvas = document.getElementById('snapshot');
+    const startCameraBtn = document.getElementById('startCameraBtn');
+    const captureBtn = document.getElementById('captureBtn');
+    let photoBlob = null;
+    let cameraStream = null;
+
+    startCameraBtn.addEventListener('click', async () => {
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+        video.srcObject = cameraStream;
+        video.play();
+        captureBtn.disabled = false;
+      } catch (err) {
+        alert("Camera not available: " + err.message);
+      }
+    });
+
+    captureBtn.addEventListener('click', () => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      canvas.style.display = 'block';
+      canvas.toBlob(blob => { photoBlob = blob; }, 'image/png');
+    });
+
+    // === Voice Recorder ===
+    let mediaRecorder;
+    let audioChunks = [];
+    let voiceBlob = null;
+    const startRec = document.getElementById('startRec');
+    const stopRec = document.getElementById('stopRec');
+    const playback = document.getElementById('playback');
+
+    startRec.addEventListener('click', async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (typeof MediaRecorder === "undefined") {
+          alert("Audio recording not supported in this browser.");
+          return;
+        }
+        mediaRecorder = new MediaRecorder(stream);
+        audioChunks = [];
+        mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+        mediaRecorder.onstop = () => {
+          voiceBlob = new Blob(audioChunks, { type: 'audio/webm' });
+          playback.src = URL.createObjectURL(voiceBlob);
+          playback.style.display = 'block';
+        };
+        mediaRecorder.start();
+        startRec.disabled = true;
+        stopRec.disabled = false;
+      } catch (err) {
+        alert("Microphone not available: " + err.message);
+      }
+    });
+
+    stopRec.addEventListener('click', () => {
+      mediaRecorder.stop();
+      startRec.disabled = false;
+      stopRec.disabled = true;
+    });
+
+    // === Socket & Form Logic ===
+    const socket = io();
+    let requestId = null;
+    let accepted = false;
+
+    const form = document.getElementById('visitorForm');
+    const statusEl = document.getElementById('status');
+    const chatPanel = document.getElementById('chatPanel');
+    const chatBody = document.getElementById('chatBody');
+    const chatInput = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const gateChip = document.getElementById('gateChip');
+    const resetBtn = document.getElementById('resetBtn');
+
+    function addBubble(text, me=false) {
+      const div = document.createElement('div');
+      div.className = 'bubble ' + (me ? 'me' : 'them');
+      div.textContent = text;
+      chatBody.appendChild(div);
+      chatBody.scrollTop = chatBody.scrollHeight;
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      statusEl.textContent = 'Submitting...';
+
+      const fd = new FormData(form);
+      if (photoBlob) fd.append('faceImage', photoBlob, 'face.png');
+      if (voiceBlob) fd.append('voiceNote', voiceBlob, 'voice.webm');
+
+      const res = await fetch('/api/submit', { method:'POST', body: fd });
+      const data = await res.json();
+      if (!data.ok) {
+        statusEl.textContent = 'Submit failed.';
+        return;
+      }
+      requestId = data.requestId;
+      socket.emit('visitor:join', { requestId });
+      socket.emit('visitor:register', { requestId });
+
+      statusEl.textContent = 'Submitted. Waiting for owner...';
+    });
+
+    resetBtn.addEventListener('click', () => {
+      form.reset();
+      statusEl.textContent = '';
+      chatPanel.style.display = 'none';
+      gateChip.style.display = 'none';
+      chatBody.innerHTML = '';
+      accepted = false;
+      requestId = null;
+      photoBlob = null;
+      voiceBlob = null;
+      playback.src = '';
+      playback.style.display = 'none';
+    });
+
+    // === Socket Events ===
+    socket.on('request:accepted', ({ requestId: rid, message }) => {
+      if (requestId && rid === requestId) {
+        accepted = true;
+        statusEl.innerHTML = `<span class="success">${message || 'Accepted'}</span>`;
+        socket.emit('chat:join', { requestId, role: 'visitor' });
+        chatPanel.style.display = 'flex';
+        addBubble('Owner joined the chat.');
+      }
+    });
+
+    socket.on('chat:start', ({ requestId: rid }) => {
+      if (requestId && rid === requestId) {
+        socket.emit('chat:join', { requestId, role: 'visitor' });
+        chatPanel.style.display = 'flex';
+        addBubble('Owner joined the chat.');
+        accepted = true;
+      }
+    });
+
+    socket.on('request:rejected', ({ requestId: rid, message }) => {
+      if (requestId && rid === requestId) {
+        statusEl.innerHTML = `<span class="warn">${message || 'Rejected'}</span>`;
+      }
+    });
+
+    socket.on('owner:message', ({ requestId: rid, text }) => {
+      if (requestId && rid === requestId) addBubble(text || '');
+    });
+
+    socket.on('chat:message', (msg) => {
+      if (msg.requestId !== requestId) return;
+      addBubble(msg.text, msg.from === 'visitor');
+    });
+
+    socket.on('gate:unlocked', ({ requestId: rid }) => {
+      if (requestId && rid === requestId) {
+        gateChip.style.display = 'inline-block';
+        addBubble('Gate unlocked. You may enter.');
+      }
+    });
+
+    sendBtn.addEventListener('click', () => {
+      if (!accepted || !requestId) return;
+      const text = chatInput.value.trim();
+      if (!text) return;
+      socket.emit('chat:message', { requestId, from:'visitor', text });
+      addBubble(text, true);
+      chatInput.value = '';
+    });
+
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendBtn.click();
+    });
+  </script>
+</body>
+</html>
